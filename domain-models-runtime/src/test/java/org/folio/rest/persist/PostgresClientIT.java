@@ -2650,6 +2650,42 @@ public class PostgresClientIT {
   }
 
   @Test
+  public void selectStreamClose(TestContext context) {
+    List<Integer> list = new ArrayList<>();
+    createNumbers(context, 21, 22, 23)
+    .selectStream("SELECT i FROM numbers ORDER BY i", Tuple.tuple(), 1,
+        rowStream -> rowStream.handler(row -> {
+          list.add(row.getInteger(0));
+          rowStream.close();
+        }))
+    .onComplete(context.asyncAssertSuccess(x -> assertThat(list.toString(), is("[21]"))));
+  }
+
+  @Test
+  public void selectStreamCloseAfterFetch(TestContext context) {
+    List<Integer> list = new ArrayList<>();
+    createNumbers(context, 21, 22, 23)
+    .selectStream("SELECT i FROM numbers ORDER BY i", Tuple.tuple(), 1,
+        rowStream -> rowStream.handler(row -> {
+          list.add(row.getInteger(0));
+          rowStream.fetch(1).close();
+        }))
+    .onComplete(context.asyncAssertSuccess(x -> assertThat(list.toString(), is("[21]"))));
+  }
+
+  @Test
+  public void selectReadStreamClose(TestContext context) {
+    List<Integer> list = new ArrayList<>();
+    createNumbers(context, 21, 22, 23)
+    .selectReadStream("SELECT i FROM numbers ORDER BY i", Tuple.tuple(), 1,
+        rowStream -> rowStream.handler(row -> {
+          list.add(row.getInteger(0));
+          rowStream.close();
+        }))
+    .onComplete(context.asyncAssertSuccess(x -> assertThat(list.toString(), is("[21]"))));
+  }
+
+  @Test
   public void selectStreamTwoConnQueries(TestContext context) {
     List<Integer> list = new ArrayList<>();
     postgresClient = createNumbers(context, 21, 22, 23, 31, 32, 33);
