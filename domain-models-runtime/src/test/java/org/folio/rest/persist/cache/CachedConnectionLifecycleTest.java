@@ -5,8 +5,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -22,6 +24,7 @@ import io.vertx.sqlclient.Query;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlConnection;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.awaitility.Awaitility;
 import org.folio.rest.persist.PostgresClient;
@@ -35,12 +38,16 @@ public class CachedConnectionLifecycleTest {
   private final PgConnection raw = mock(PgConnection.class);
 
   @SuppressWarnings("unchecked")
-  private CachedPgConnection acquire() {
+  private void stubPool() {
     Query<RowSet<Row>> query = mock(Query.class);
     when(raw.query(anyString())).thenReturn(query);
     when(query.execute()).thenReturn(Future.succeededFuture());
     when(raw.close()).thenReturn(Future.succeededFuture());
     when(pool.getConnection()).thenReturn(Future.succeededFuture(raw));
+  }
+
+  private CachedPgConnection acquire() {
+    stubPool();
     return (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
   }
 
@@ -53,6 +60,45 @@ public class CachedConnectionLifecycleTest {
     ArgumentCaptor<Handler<Long>> timer = ArgumentCaptor.forClass(Handler.class);
     verify(vertx).setTimer(anyLong(), timer.capture());
     return timer.getValue();
+  }
+
+  @Test
+  public void sharedTimeoutsReserveTimeForPhysicalIdleEviction() {
+    assertEquals(new SharedPoolTimeouts(5000, 55000, 1800000), SharedPoolTimeouts.of(60000, 1800000));
+    assertEquals(new SharedPoolTimeouts(0, 0, 1000), SharedPoolTimeouts.of(0, 1000));
+    assertEquals(new SharedPoolTimeouts(0, 0, 0), SharedPoolTimeouts.of(-1, 0));
+    assertEquals(new SharedPoolTimeouts(0, 1, 0), SharedPoolTimeouts.of(1, 0));
+    assertEquals(new SharedPoolTimeouts(1, 1, 0), SharedPoolTimeouts.of(2, 0));
+  }
+
+  @Test
+  public void cacheLeaseTimerUsesMilliseconds() {
+    stubPool();
+    var connection = manager.getConnection(vertx, pool, "schema1", "tenant1",
+        SharedPoolTimeouts.of(240, 0)).result();
+    connection.close();
+    verify(vertx).setTimer(eq(120L), any());
+    manager.closeAllConnectionsInCache();
+  }
+
+  @Test
+  public void oneMillisecondBudgetSkipsCache() {
+    stubPool();
+    var connection = manager.getConnection(vertx, pool, "schema1", "tenant1",
+        SharedPoolTimeouts.of(1, 0)).result();
+    connection.close();
+    verify(raw).close();
+    assertEquals(0, manager.getCacheSize());
+  }
+
+  @Test
+  public void expiredLeaseReturnsToPoolWithoutEnteringCache() {
+    when(raw.close()).thenReturn(Future.succeededFuture());
+    var connection = new CachedPgConnection("tenant1", "schema1", raw, manager, vertx,
+        SharedPoolTimeouts.of(60000, 10), pool, System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+    connection.close();
+    verify(raw).close();
+    assertEquals(0, manager.getCacheSize());
   }
 
   @Test
