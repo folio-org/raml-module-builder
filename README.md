@@ -377,7 +377,9 @@ The environment variable `DB_MAXPOOLSIZE` sets the maximum number of concurrent 
 
 Use `DB_SERVER_PEM` (or `server_pem` in the JSON config) to set SSL/TLS certificate(s) in PEM format to validate the PostgreSQL server certificate, this can be the server certificate, the root CA certificate, or the chain of the intermediate CA and the CA certificate. Defaults to none allowing unencrypted connection only. If set requires a TLSv1.3 connection and a valid server certificate, and rejects unencrypted connections.
 
-The environment variable `DB_CONNECTIONRELEASEDELAY` sets the delay in milliseconds after which an idle connection is closed. A connection becomes idle if the query ends, it is not idle if it is waiting for a response. Use 0 to keep idle connections open forever. RMB's default is one minute (60000 ms).
+The environment variable `DB_CONNECTIONRELEASEDELAY` sets the approximate time in milliseconds before an idle database connection closes. The default is one minute (60000 ms). In shared mode, RMB can hold the lease for same-tenant reuse for up to half that time, capped at five seconds. Vert.x uses the rest as its idle timeout after the lease is returned. When a waiting request needs a lease, RMB returns it immediately. Use 0 to disable idle expiry. `DB_MAX_LIFETIME` still applies.
+
+Shared-mode deployments that used seconds to work around the old behavior should convert that setting to milliseconds.
 
 `DB_MAX_LIFETIME` limits the lifetime (non-idle time plus idle time) of a database connection in milliseconds. If exceeded the connection is closed if it is or becomes idle. 0 means unlimited lifetime. It defaults to 1800000 (30 minutes). This options exists since RMB 36.0.0 (Trillium).
 
