@@ -9,8 +9,7 @@ import io.vertx.sqlclient.RowStream;
 import io.vertx.sqlclient.Tuple;
 
 /**
- * Extend a RowStream&lt;Row&gt; with a result {@link Future} that completes after
- * endHandler or exceptionHandler has been called.
+ * Extend a RowStream&lt;Row&gt; with a result {@link Future}.
  */
 public class PreparedRowStream implements RowStream<Row> {
   private final PreparedStatement preparedStatement;
@@ -18,6 +17,8 @@ public class PreparedRowStream implements RowStream<Row> {
   private Promise<Void> result = Promise.promise();
   private Handler<Throwable> exceptionHandler;
   private Handler<Void> endHandler;
+  /** Set before the exceptionHandler runs, so that a close() from it cannot complete the result. */
+  private boolean failed;
 
   public PreparedRowStream(RowStream<Row> rowStream) {
     this(null, rowStream);
@@ -32,10 +33,14 @@ public class PreparedRowStream implements RowStream<Row> {
     this.preparedStatement = preparedStatement;
     this.rowStream = rowStream;
     rowStream.exceptionHandler(t -> {
-      if (exceptionHandler != null) {
-        exceptionHandler.handle(t);
+      failed = true;
+      try {
+        if (exceptionHandler != null) {
+          exceptionHandler.handle(t);
+        }
+      } finally {
+        result.tryFail(t);
       }
-      result.tryFail(t);
     });
     rowStream.endHandler(end -> {
       if (endHandler != null) {
@@ -58,7 +63,8 @@ public class PreparedRowStream implements RowStream<Row> {
 
   /**
    * Returns a Future that succeeds after {@link RowStream} has called its {@code endHandler}
-   * and fails after {@link RowStream} has called its {@code exceptionHandler}.
+   * or after {@link #close()}, and fails after {@link RowStream} has called its
+   * {@code exceptionHandler}.
    */
   Future<Void> getResult() {
     return result.future();
@@ -66,7 +72,8 @@ public class PreparedRowStream implements RowStream<Row> {
 
   @Override
   public RowStream<Row> fetch(long amount) {
-    return rowStream.fetch(amount);
+    rowStream.fetch(amount);
+    return this;
   }
 
   @Override
@@ -110,6 +117,10 @@ public class PreparedRowStream implements RowStream<Row> {
         return Future.succeededFuture();
       }
       return preparedStatement.close();
+    }).andThen(closed -> {
+      if (!failed) {
+        result.tryComplete();
+      }
     });
   }
 }
