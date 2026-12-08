@@ -12,6 +12,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.LogManager;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -104,6 +105,9 @@ public class DomainModelsMojo extends AbstractMojo {
       }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
+    } finally {
+      // Release the plugin's logging resources before Maven closes its classloader.
+      LogManager.shutdown();
     }
   }
 
