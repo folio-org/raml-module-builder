@@ -26,6 +26,9 @@ public class CachedConnectionManager {
   private static final Logger LOG = LogManager.getLogger(CachedConnectionManager.class);
   private static final int MAX_POOL_SIZE =
       getIntFromEnvOrDefault(Envs.DB_MAXSHAREDPOOLSIZE, PostgresClient.DEFAULT_MAX_POOL_SIZE);
+  private static final SharedPoolTimeouts LEGACY_SHARED_POOL_TIMEOUTS = SharedPoolTimeouts.of(
+      getIntFromEnvOrDefault(Envs.DB_CONNECTIONRELEASEDELAY,
+          PostgresClientInitializer.DEFAULT_CONNECTION_RELEASE_DELAY), 0);
 
   private final ConnectionCache connectionCache = new ConnectionCache();
   // IdentityHashMap uses reference identity, so Comparable keys cannot improve its lookups.
@@ -77,13 +80,18 @@ public class CachedConnectionManager {
   }
 
   /**
-   * Get a connection from the manager. If a connection for the tenant is not available, another available connection
-   * will be recycled and used for the provided tenant.
+   * Acquire a connection for the tenant. For new leases, the cache uses the idle budget from
+   * {@code DB_CONNECTIONRELEASEDELAY} in milliseconds, read once when this class is loaded.
+   * The default budget is 60,000 ms. See {@link SharedPoolTimeouts#of(int, int)} for how it is split.
+   * This overload sets no lease lifetime limit. The caller must configure idle eviction on the supplied
+   * Vert.x pool to close connections after their leases are returned.
+   *
+   * @deprecated Use {@link #getConnection(Vertx, Pool, String, String, SharedPoolTimeouts)} with
+   *     the timeouts configured for the pool.
    */
+  @Deprecated(since = "36.1.0")
   public Future<PgConnection> getConnection(Vertx vertx, Pool pool, String schemaName, String tenantId) {
-    int idleMillis = getIntFromEnvOrDefault(Envs.DB_CONNECTIONRELEASEDELAY,
-        PostgresClientInitializer.DEFAULT_CONNECTION_RELEASE_DELAY);
-    return getConnection(vertx, pool, schemaName, tenantId, SharedPoolTimeouts.of(idleMillis, 0));
+    return getConnection(vertx, pool, schemaName, tenantId, LEGACY_SHARED_POOL_TIMEOUTS);
   }
 
   /** Acquire a tenant connection using the timeouts configured for the underlying pool. */

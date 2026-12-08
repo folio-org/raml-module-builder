@@ -34,6 +34,7 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
 public class CachedConnectionLifecycleTest {
+  private static final SharedPoolTimeouts TIMEOUTS = SharedPoolTimeouts.of(60_000, 0);
   private final CachedConnectionManager manager = new CachedConnectionManager();
   private final Vertx vertx = mock(Vertx.class);
   private final Pool pool = mock(Pool.class);
@@ -50,11 +51,11 @@ public class CachedConnectionLifecycleTest {
 
   private CachedPgConnection acquire() {
     stubPool();
-    return (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
+    return (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS).result();
   }
 
   private CachedPgConnection borrow() {
-    return (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
+    return (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS).result();
   }
 
   @SuppressWarnings("unchecked")
@@ -166,7 +167,7 @@ public class CachedConnectionLifecycleTest {
     var second = borrow();
     var waiting = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future());
-    manager.getConnection(vertx, pool, "schema2", "tenant2");
+    manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
     first.close();
     verify(raw, times(0)).close();
     assertNotSame(first, second);
@@ -238,7 +239,7 @@ public class CachedConnectionLifecycleTest {
     var connection = acquire();
     var waiting = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future());
-    manager.getConnection(vertx, pool, "schema2", "tenant2");
+    manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
     var release = Promise.<Void>promise();
     when(raw.close()).thenReturn(release.future());
     var closed = connection.close();
@@ -257,7 +258,7 @@ public class CachedConnectionLifecycleTest {
     var connection = acquire();
     var waiting = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future());
-    manager.getConnection(vertx, pool, "schema2", "tenant2");
+    manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
     when(raw.close()).thenThrow(new IllegalStateException("pool closed"));
     var closed = connection.close();
     assertTrue(closed.failed());
