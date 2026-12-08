@@ -83,7 +83,7 @@ public class CachedPgConnection implements PgConnection {
     this.idleSince = System.currentTimeMillis();
     this.timeouts = timeouts;
     this.leaseStartedNanos = leaseStartedNanos;
-    observer = new ReleaseDelayObserver(vertx, timeouts.cacheMillis());
+    observer = new ReleaseDelayObserver(vertx);
   }
 
   private CachedPgConnection(CachedPgConnection previous, Vertx vertx) {
@@ -96,7 +96,7 @@ public class CachedPgConnection implements PgConnection {
     idleSince = previous.idleSince;
     timeouts = previous.timeouts;
     leaseStartedNanos = previous.leaseStartedNanos;
-    observer = new ReleaseDelayObserver(vertx, timeouts.cacheMillis());
+    observer = new ReleaseDelayObserver(vertx);
   }
 
   /** A new handle owns each checkout; an earlier borrower can only close its own handle. */

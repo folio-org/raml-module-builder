@@ -9,9 +9,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.vertx.core.Future;
@@ -99,6 +101,62 @@ public class CachedConnectionLifecycleTest {
     connection.close();
     verify(raw).close();
     assertEquals(0, manager.getCacheSize());
+  }
+
+  @Test
+  public void remainingLifetimeShortensCacheTimer() {
+    var connection = agedLease(SharedPoolTimeouts.of(60000, 20000), 18);
+    connection.close();
+    verify(vertx).setTimer(longThat(delay -> delay > 0 && delay <= 2000), any());
+  }
+
+  @Test
+  public void zeroIdleTimeoutStillSchedulesLifetimeExpiry() {
+    var connection = agedLease(SharedPoolTimeouts.of(0, 20000), 10);
+    connection.close();
+    verify(vertx).setTimer(longThat(delay -> delay > 0 && delay <= 10000), any());
+  }
+
+  @Test
+  public void zeroIdleTimeoutAndLifetimeScheduleNoTimer() {
+    var connection = agedLease(SharedPoolTimeouts.of(0, 0), 10);
+    connection.close();
+    assertEquals(1, manager.getCacheSize());
+    verifyNoInteractions(vertx);
+  }
+
+  @Test
+  public void cacheCheckoutPreservesOriginalLeaseAge() {
+    var connection = agedLease(SharedPoolTimeouts.of(0, 20000), 10);
+    connection.close();
+    var borrowed = borrow();
+    assertNotSame(connection, borrowed);
+    assertEquals(connection.getSessionId(), borrowed.getSessionId());
+    borrowed.close();
+    verify(vertx, times(2)).setTimer(longThat(delay -> delay > 0 && delay <= 10000), any());
+  }
+
+  @Test
+  public void checkoutRejectsExpiredCachedLeaseBeforeItsTimerRuns() {
+    stubPool();
+    var timeouts = SharedPoolTimeouts.of(60000, 500);
+    var connection = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1",
+        timeouts).result();
+    connection.close();
+    // The mocked timer never fires. Checkout must independently reject the expired lease.
+    releaseTimer();
+    Awaitility.await().atMost(3, TimeUnit.SECONDS).until(() -> !connection.canCache());
+    var borrowed = manager.getConnection(vertx, pool, "schema1", "tenant1", timeouts).result();
+    assertTrue(connection.isReturnedToPool());
+    assertNotSame(connection, borrowed);
+    verify(pool, times(2)).getConnection();
+    verify(raw).close();
+  }
+
+  private CachedPgConnection agedLease(SharedPoolTimeouts timeouts, int ageSeconds) {
+    when(raw.close()).thenReturn(Future.succeededFuture());
+    return new CachedPgConnection("tenant1", "schema1", raw, manager, vertx, timeouts, pool,
+        System.nanoTime() - TimeUnit.SECONDS.toNanos(ageSeconds));
   }
 
   @Test

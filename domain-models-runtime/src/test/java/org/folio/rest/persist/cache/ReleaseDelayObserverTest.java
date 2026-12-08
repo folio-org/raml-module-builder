@@ -1,37 +1,41 @@
 package org.folio.rest.persist.cache;
 
-import java.util.concurrent.TimeUnit;
-import io.vertx.core.Vertx;
-import org.folio.rest.persist.PgConnectionMock;
-import org.folio.rest.persist.PostgresClientHelper;
-import org.junit.AfterClass;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.awaitility.Awaitility;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-public class ReleaseDelayObserverTest {
-  @AfterClass
-  public static void afterClass() {
-    PostgresClientHelper.setSharedPgPool(false);
+import io.vertx.core.Handler;
+import io.vertx.core.Vertx;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class ReleaseDelayObserverTest {
+  private final Vertx vertx = mock(Vertx.class);
+  private final ReleaseDelayObserver observer = new ReleaseDelayObserver(vertx);
+  private final Runnable onExpiry = mock(Runnable.class);
+
+  @Test
+  void dispatchesOnlyWhenTheScheduledTimerFires() {
+    ArgumentCaptor<Handler<Long>> timer = ArgumentCaptor.captor();
+    observer.startCountdown(500, onExpiry);
+    verify(vertx).setTimer(eq(500L), timer.capture());
+    verifyNoInteractions(onExpiry);
+    timer.getValue().handle(0L);
+    verify(onExpiry).run();
   }
 
-  @ParameterizedTest
-  @CsvSource({
-      "500, 2",
-      "1500, 1",
-      "2500, 0"
-  })
-  void releaseDelayObserverTest(int delay, int expectedCacheSize) {
-    var manager = new CachedConnectionManager();
-    var vertx = Vertx.vertx();
-    var connection1 = new CachedPgConnection("tenant1", "schema1", new PgConnectionMock(), manager, vertx, 1);
-    var connection2 = new CachedPgConnection("tenant2", "schema2", new PgConnectionMock(), manager, vertx, 2);
-    connection1.close();
-    connection2.close();
-    Awaitility.await().atMost(delay, TimeUnit.MILLISECONDS).untilAsserted(() -> {
-      Assertions.assertEquals(expectedCacheSize, manager.getCacheSize());
-    });
+  @Test
+  void cancelsSupersededAndStoppedCountdowns() {
+    when(vertx.setTimer(eq(500L), any())).thenReturn(1L);
+    when(vertx.setTimer(eq(1000L), any())).thenReturn(2L);
+    observer.startCountdown(500, onExpiry);
+    observer.startCountdown(1000, onExpiry);
+    verify(vertx).cancelTimer(1L);
+    observer.cancelCountdown();
+    verify(vertx).cancelTimer(2L);
+    verifyNoInteractions(onExpiry);
   }
 }
-
