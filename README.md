@@ -630,6 +630,10 @@ to adjust warnings like
 and fix these violations of the [Golden Rule](https://vertx.io/docs/vertx-core/java/#golden_rule)
 that make the module unresponsive. For details see [Running blocking code](https://vertx.io/docs/vertx-core/java/#blocking_code).
 
+Use `RestVerticle.ROUTER_CONTEXT_KEY` to get RestVerticle's Vert.x Web `Router` from the verticle
+context and add routes, for example to handle a request with a custom handler instead of RMB's
+request handling. Such a route needs `order(-1)` to precede RMB's route for the same path.
+
 ## Adding an init() implementation
 
 It is possible to add custom code that will run once before the application is deployed

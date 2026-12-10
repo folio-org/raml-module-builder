@@ -38,6 +38,11 @@ public class RestVerticle extends AbstractVerticle {
   public static final String        STREAM_ID                       =  "STREAMED_ID";
   public static final String        STREAM_COMPLETE                 =  "COMPLETE";
   public static final String        STREAM_ABORT                    =  "STREAMED_ABORT";
+  /**
+   * Key of the verticle's {@link Router} in the verticle context. A route added for a path
+   * that RMB already routes needs {@code order(-1)} to precede RMB's route.
+   */
+  public static final String        ROUTER_CONTEXT_KEY              = "org.folio.rest.RestVerticle.router";
 
   private static final String       HTTP_PORT_SETTING               = "http.port";
   private static final Logger       log                             = LogManager.getLogger(RestVerticle.class);
@@ -63,6 +68,7 @@ public class RestVerticle extends AbstractVerticle {
 
     // Create a router object.
     Router router = Router.router(vertx);
+    context.put(ROUTER_CONTEXT_KEY, router);
 
     //single handler for all url calls other then documentation
     //which is handled separately
