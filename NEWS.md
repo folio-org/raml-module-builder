@@ -1,3 +1,12 @@
+## 36.0.3 2026-12-08
+
+Trillium (R1-2026) CSP.
+
+* (#1244) fix: prevent shared pool stalls and cross-pool cache reuse
+* [RMB-1064](https://folio-org.atlassian.net/browse/RMB-1064) Upgrade to cql-java 1.14.0 and test path escapes
+* (#1255) Fix Log4j shutdown errors after Maven builds
+* [RMB-1066](https://folio-org.atlassian.net/jira/browse/RMB-1066) Vertx 5.2.4, Netty 4.2.22, Jackson 2.21.9
+
 ## 36.0.2 2026-11-10
 
 Trillium (R1-2026) CSP.
