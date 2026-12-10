@@ -33,7 +33,7 @@
     <aspectj.version>1.9.22.1</aspectj.version>
     <maven.version>3.9.14</maven.version>
     <vertx.version>5.2.4</vertx.version>
-    <micrometer.version>1.17.2</micrometer.version> <!-- https://github.com/vert-x3/vertx-micrometer-metrics/blob/master/pom.xml#L39 -->
+    <micrometer.version>1.17.3</micrometer.version> <!-- https://github.com/vert-x3/vertx-micrometer-metrics/blob/master/pom.xml#L39 -->
     <awaitility.version>4.3.0</awaitility.version>
     <hamcrest.version>3.0</hamcrest.version>
     <okapi.version>7.0.14</okapi.version>
