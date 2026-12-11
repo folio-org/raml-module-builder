@@ -6,6 +6,8 @@ import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpClientRequest;
+import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.unit.TestContext;
@@ -102,8 +104,8 @@ public class RestVerticleTest implements InitAPI, PostDeployVerticle, ShutdownAP
     deploy()
         .compose(deploymentId -> vertx.createHttpClient()
             .request(HttpMethod.GET, port, "localhost", "/apidocs/NOTICE.txt")
-            .compose(request -> request.send())
-            .compose(response -> response.body())
+            .compose(HttpClientRequest::send)
+            .compose(HttpClientResponse::body)
             .eventually(() -> vertx.undeploy(deploymentId)))
         .onComplete(context.asyncAssertSuccess(body ->
             context.assertEquals("custom route", body.toString())));
