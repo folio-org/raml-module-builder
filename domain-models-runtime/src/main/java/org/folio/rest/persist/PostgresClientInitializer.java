@@ -12,6 +12,7 @@ import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import java.util.Collections;
 import java.util.concurrent.TimeUnit;
+import org.folio.rest.persist.cache.SharedPoolTimeouts;
 
 public class PostgresClientInitializer {
   /** default release delay in milliseconds; after this time an idle database connection is closed */
@@ -28,6 +29,8 @@ public class PostgresClientInitializer {
   private static final String SERVER_PEM = "server_pem";
 
   private final Pool client;
+  private final int connectionReleaseDelay;
+  private final SharedPoolTimeouts sharedPoolTimeouts;
   private Pool syncReadClient;
   private Pool asyncReadClient;
 
@@ -37,6 +40,9 @@ public class PostgresClientInitializer {
    * @param configuration A reference to the current database configuration.
    */
   protected PostgresClientInitializer(Vertx vertx, JsonObject configuration) {
+    connectionReleaseDelay = configuration.getInteger(CONNECTION_RELEASE_DELAY, DEFAULT_CONNECTION_RELEASE_DELAY);
+    sharedPoolTimeouts = SharedPoolTimeouts.of(connectionReleaseDelay,
+        configuration.getInteger(MAX_LIFETIME, DEFAULT_MAX_LIFETIME));
     client = createPool(vertx, configuration, PostgresClient.HOST, PostgresClient.PORT);
     syncReadClient = createPool(vertx, configuration, PostgresClient.HOST_READER, PostgresClient.PORT_READER);
     asyncReadClient = createPool(vertx, configuration, HOST_READER_ASYNC, PORT_READER_ASYNC);
@@ -64,7 +70,11 @@ public class PostgresClientInitializer {
     return asyncReadClient;
   }
 
-  private static Pool createPool(Vertx vertx,
+  SharedPoolTimeouts getSharedPoolTimeouts() {
+    return sharedPoolTimeouts;
+  }
+
+  private Pool createPool(Vertx vertx,
       JsonObject configuration, String hostToResolve, String portToResolve) {
 
     var connectOptions = createPgConnectOptions(configuration, hostToResolve, portToResolve);
@@ -78,15 +88,11 @@ public class PostgresClientInitializer {
             configuration.getInteger(MAX_POOL_SIZE, PostgresClient.DEFAULT_MAX_POOL_SIZE)));
 
     poolOptions.setIdleTimeoutUnit(TimeUnit.MILLISECONDS);
-    if (PostgresClient.isSharedPool()) {
-      poolOptions.setIdleTimeout(0); // The connection manager fully manages this.
-    } else {
-      var connectionReleaseDelay = configuration.getInteger(CONNECTION_RELEASE_DELAY, DEFAULT_CONNECTION_RELEASE_DELAY);
-      poolOptions.setIdleTimeout(connectionReleaseDelay);
-    }
+    poolOptions.setIdleTimeout(PostgresClient.isSharedPool()
+        ? sharedPoolTimeouts.poolIdleMillis() : connectionReleaseDelay);
 
     poolOptions.setMaxLifetimeUnit(TimeUnit.MILLISECONDS);
-    poolOptions.setMaxLifetime(configuration.getInteger(MAX_LIFETIME, DEFAULT_MAX_LIFETIME));
+    poolOptions.setMaxLifetime(sharedPoolTimeouts.maxLifetimeMillis());
 
     return PgBuilder.pool().using(vertx).connectingTo(connectOptions).with(poolOptions).build();
   }

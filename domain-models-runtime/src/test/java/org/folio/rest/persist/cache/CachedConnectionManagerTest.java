@@ -34,6 +34,8 @@ import org.junit.runner.RunWith;
 
 @RunWith(VertxUnitRunner.class)
 public class CachedConnectionManagerTest {
+  private static final SharedPoolTimeouts TIMEOUTS = SharedPoolTimeouts.of(60_000, 0);
+
   @AfterClass
   public static void afterClass() {
     PostgresClientHelper.setSharedPgPool(false);
@@ -47,7 +49,7 @@ public class CachedConnectionManagerTest {
     var waiting = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future());
     try {
-      var acquisition = manager.getConnection(vertx, pool, "schema1", "tenant1");
+      var acquisition = manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS);
       waiting.fail("unavailable");
       assertEquals("unavailable", acquisition.cause().getMessage());
       var connection = new CachedPgConnection("tenant1", "schema1", new PgConnectionMock(), manager, vertx, 1, pool);
@@ -67,7 +69,8 @@ public class CachedConnectionManagerTest {
     var pool = mock(Pool.class);
     when(pool.getConnection()).thenThrow(new IllegalStateException("closed"));
     try {
-      assertThrows(IllegalStateException.class, () -> manager.getConnection(vertx, pool, "schema1", "tenant1"));
+      assertThrows(IllegalStateException.class,
+          () -> manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS));
       var connection = new CachedPgConnection("tenant1", "schema1", new PgConnectionMock(), manager, vertx, 1, pool);
       connection.close();
       assertTrue(connection.isAvailable());
@@ -84,12 +87,12 @@ public class CachedConnectionManagerTest {
     var pool = mock(Pool.class);
     var heldRaw = connectionWithSetup(Future.succeededFuture());
     when(pool.getConnection()).thenReturn(Future.succeededFuture(heldRaw));
-    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
+    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS).result();
     var setup = Promise.<RowSet<Row>>promise();
     var settingUpRaw = connectionWithSetup(setup.future());
     when(pool.getConnection()).thenReturn(Future.succeededFuture(settingUpRaw));
     try {
-      var settingUp = manager.getConnection(vertx, pool, "schema2", "tenant2");
+      var settingUp = manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
       assertFalse(settingUp.isComplete());
       held.close();
       assertTrue(held.isAvailable());
@@ -109,11 +112,11 @@ public class CachedConnectionManagerTest {
     var reader = mock(Pool.class);
     var writerRaw = connectionWithSetup(Future.succeededFuture());
     when(writer.getConnection()).thenReturn(Future.succeededFuture(writerRaw));
-    var held = (CachedPgConnection) manager.getConnection(vertx, writer, "schema1", "tenant1").result();
+    var held = (CachedPgConnection) manager.getConnection(vertx, writer, "schema1", "tenant1", TIMEOUTS).result();
     var waiting = Promise.<SqlConnection>promise();
     when(reader.getConnection()).thenReturn(waiting.future());
     try {
-      manager.getConnection(vertx, reader, "schema2", "tenant2");
+      manager.getConnection(vertx, reader, "schema2", "tenant2", TIMEOUTS);
       held.close();
       assertTrue(held.isAvailable());
       verify(writerRaw, times(0)).close();
@@ -135,12 +138,13 @@ public class CachedConnectionManagerTest {
     when(writer.getConnection()).thenReturn(Future.succeededFuture(writerRaw));
     when(reader.getConnection()).thenReturn(Future.succeededFuture(readerRaw));
     try {
-      var writerSession = manager.getConnection(vertx, writer, "schema1", "tenant1").result();
+      var writerSession = manager.getConnection(vertx, writer, "schema1", "tenant1", TIMEOUTS).result();
       writerSession.close();
-      var readerSession = (CachedPgConnection) manager.getConnection(vertx, reader, "schema1", "tenant1").result();
+      var readerSession = (CachedPgConnection) manager.getConnection(vertx, reader, "schema1", "tenant1", TIMEOUTS)
+          .result();
       assertSame(readerRaw, readerSession.getWrappedConnection());
       readerSession.close();
-      var reusedWriter = manager.getConnection(vertx, writer, "schema1", "tenant1").result();
+      var reusedWriter = manager.getConnection(vertx, writer, "schema1", "tenant1", TIMEOUTS).result();
       assertSame(writerRaw, ((CachedPgConnection) reusedWriter).getWrappedConnection());
       reusedWriter.close();
     } finally {
@@ -156,13 +160,13 @@ public class CachedConnectionManagerTest {
     var pool = mock(Pool.class);
     var raw = connectionWithSetup(Future.succeededFuture());
     when(pool.getConnection()).thenReturn(Future.succeededFuture(raw));
-    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
+    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS).result();
     var waiting = Promise.<SqlConnection>promise();
     var secondWaiter = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future(), secondWaiter.future());
     try {
-      manager.getConnection(vertx, pool, "schema2", "tenant2");
-      manager.getConnection(vertx, pool, "schema3", "tenant3");
+      manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
+      manager.getConnection(vertx, pool, "schema3", "tenant3", TIMEOUTS);
       waiting.fail("first waiter cancelled");
       held.close();
       held.close();
@@ -183,16 +187,16 @@ public class CachedConnectionManagerTest {
     var pool = mock(Pool.class);
     var raw = connectionWithSetup(Future.succeededFuture());
     when(pool.getConnection()).thenReturn(Future.succeededFuture(raw));
-    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1").result();
+    var held = (CachedPgConnection) manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS).result();
     held.close();
     var setup = Promise.<RowSet<Row>>promise();
     var query = raw.query("unused");
     when(query.execute()).thenReturn(setup.future());
-    var switching = manager.getConnection(vertx, pool, "schema2", "tenant2");
+    var switching = manager.getConnection(vertx, pool, "schema2", "tenant2", TIMEOUTS);
     var waiting = Promise.<SqlConnection>promise();
     when(pool.getConnection()).thenReturn(waiting.future());
     try {
-      manager.getConnection(vertx, pool, "schema3", "tenant3");
+      manager.getConnection(vertx, pool, "schema3", "tenant3", TIMEOUTS);
       setup.fail("role unavailable");
       assertTrue(switching.failed());
       verify(raw, times(1)).close();
@@ -224,7 +228,8 @@ public class CachedConnectionManagerTest {
     var connectionToGet = new CachedPgConnection("tenant1", "schema1", new PgConnectionMock(), manager, vertx, 1, pool);
     connectionToGet.close();
     manager.tryAddToCache(connectionToGet);
-    manager.getConnection(vertx, pool, "schema1", "tenant1").onComplete(context.asyncAssertSuccess(pgConnection -> {
+    var acquisition = manager.getConnection(vertx, pool, "schema1", "tenant1", TIMEOUTS);
+    acquisition.onComplete(context.asyncAssertSuccess(pgConnection -> {
       var gotConnection = (CachedPgConnection) pgConnection;
       assertEquals(connectionToGet.getSessionId(), gotConnection.getSessionId());
       assertFalse(gotConnection.isAvailable());

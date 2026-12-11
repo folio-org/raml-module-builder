@@ -3473,7 +3473,8 @@ public class PostgresClient {
       return client.getConnection().map(PgConnection.class::cast);
     }
 
-    return CACHED_CONNECTION_MANAGER.getConnection(vertx, client, schemaName, tenantId);
+    return CACHED_CONNECTION_MANAGER.getConnection(vertx, client, schemaName, tenantId,
+        postgresClientInitializer.getSharedPoolTimeouts());
   }
   /**
    * Get Vert.x {@link PgConnection}.
