@@ -6,9 +6,13 @@ import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpClientRequest;
+import io.vertx.core.http.HttpClientResponse;
+import io.vertx.core.http.HttpMethod;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.unit.TestContext;
 import io.vertx.ext.unit.junit.VertxUnitRunner;
+import io.vertx.ext.web.Router;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.rest.resource.interfaces.InitAPI;
@@ -52,6 +56,8 @@ public class RestVerticleTest implements InitAPI, PostDeployVerticle, ShutdownAP
     } else if (initResult == false) {
       resultHandler.handle(Future.failedFuture("init failed"));
     } else {
+      Router router = context.get(RestVerticle.ROUTER_CONTEXT_KEY);
+      router.get("/apidocs/NOTICE.txt").order(-1).handler(rc -> rc.response().end("custom route"));
       resultHandler.handle(Future.succeededFuture(initResult));
     }
   }
@@ -89,6 +95,20 @@ public class RestVerticleTest implements InitAPI, PostDeployVerticle, ShutdownAP
             context.assertEquals(1, shutdownCalls);
           }));
         }));
+  }
+
+  @Test
+  public void customRouteOnContextRouterPrecedesRmbRoute(TestContext context) {
+    initResult = true;
+    shutdownFail = false;
+    deploy()
+        .compose(deploymentId -> vertx.createHttpClient()
+            .request(HttpMethod.GET, port, "localhost", "/apidocs/NOTICE.txt")
+            .compose(HttpClientRequest::send)
+            .compose(HttpClientResponse::body)
+            .eventually(() -> vertx.undeploy(deploymentId)))
+        .onComplete(context.asyncAssertSuccess(body ->
+            context.assertEquals("custom route", body.toString())));
   }
 
   @Test
