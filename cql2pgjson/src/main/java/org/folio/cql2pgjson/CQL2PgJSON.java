@@ -193,7 +193,7 @@ public class CQL2PgJSON {
     AUDIT_TABLE_FOUND,
     NO_PRIMARY_TABLE_NAME,
     NOT_FOUND,
-  };
+  }
 
   InitDbTableResult initDbTable() {
     if (jsonField == null) {
