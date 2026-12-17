@@ -12,7 +12,6 @@ import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Manages cached connections. Cached connections are tenant session connections. A session is a connection
@@ -27,8 +26,9 @@ public class CachedConnectionManager {
   private static final Logger LOG = LogManager.getLogger(CachedConnectionManager.class);
   private static final int MAX_POOL_SIZE =
       getIntFromEnvOrDefault(Envs.DB_MAXSHAREDPOOLSIZE, PostgresClient.DEFAULT_MAX_POOL_SIZE);
-  private static final int CONNECTION_RELEASE_DELAY_SECONDS = getIntFromEnvOrDefault(Envs.DB_CONNECTIONRELEASEDELAY,
-      PostgresClientInitializer.DEFAULT_CONNECTION_RELEASE_DELAY);
+  private static final SharedPoolTimeouts LEGACY_SHARED_POOL_TIMEOUTS = SharedPoolTimeouts.of(
+      getIntFromEnvOrDefault(Envs.DB_CONNECTIONRELEASEDELAY,
+          PostgresClientInitializer.DEFAULT_CONNECTION_RELEASE_DELAY), 0);
 
   private final ConnectionCache connectionCache = new ConnectionCache();
   // IdentityHashMap uses reference identity, so Comparable keys cannot improve its lookups.
@@ -63,7 +63,8 @@ public class CachedConnectionManager {
 
   /** Return leases to Vert.x while acquisitions are outstanding, rather than stranding its waiters. */
   synchronized Future<Void> releaseConnection(CachedPgConnection connection) {
-    if (connection.isReturnedToPool() || pendingAcquisitions.containsKey(connection.getPool())) {
+    if (connection.isReturnedToPool() || pendingAcquisitions.containsKey(connection.getPool())
+        || !connection.canCache()) {
       return connection.returnToPool();
     }
     connection.makeAvailableForReuse();
@@ -79,16 +80,27 @@ public class CachedConnectionManager {
   }
 
   /**
-   * Get a connection from the manager. If a connection for the tenant is not available, another available connection
-   * will be recycled and used for the provided tenant.
+   * Acquire a connection for the tenant. For new leases, the cache uses the idle budget from
+   * {@code DB_CONNECTIONRELEASEDELAY} in milliseconds, read once when this class is loaded.
+   * The default budget is 60,000 ms. See {@link SharedPoolTimeouts#of(int, int)} for how it is split.
+   * This overload sets no lease lifetime limit. The caller must configure idle eviction on the supplied
+   * Vert.x pool to close connections after their leases are returned.
+   *
+   * @deprecated Use {@link #getConnection(Vertx, Pool, String, String, SharedPoolTimeouts)} with
+   *     the timeouts configured for the pool.
    */
-  public synchronized Future<PgConnection> getConnection(Vertx vertx, Pool pool, String schemaName, String tenantId) {
-    Optional<CachedPgConnection> connectionOptional =
-        connectionCache.getAvailableConnection(tenantId, schemaName, pool);
+  @Deprecated(since = "36.1.0")
+  public Future<PgConnection> getConnection(Vertx vertx, Pool pool, String schemaName, String tenantId) {
+    return getConnection(vertx, pool, schemaName, tenantId, LEGACY_SHARED_POOL_TIMEOUTS);
+  }
 
-    if (connectionOptional.isPresent()) {
+  /** Acquire a tenant connection using the timeouts configured for the underlying pool. */
+  public synchronized Future<PgConnection> getConnection(Vertx vertx, Pool pool, String schemaName, String tenantId,
+                                                         SharedPoolTimeouts timeouts) {
+    var previous = connectionCache.getAvailableConnection(tenantId, schemaName, pool).orElse(null);
+
+    if (previous != null && previous.canCache()) {
       connectionCache.incrementHits();
-      CachedPgConnection previous = connectionOptional.get();
       CachedPgConnection connection = previous.checkout(vertx);
       connectionCache.replace(previous, connection);
 
@@ -102,6 +114,10 @@ public class CachedConnectionManager {
 
       return Future.succeededFuture(connection);
     }
+    if (previous != null) {
+      // The lifetime can expire before the event loop dispatches the timer.
+      previous.returnToPool();
+    }
 
     connectionCache.incrementMisses();
     var event = String.format("cache miss %s", tenantId);
@@ -109,7 +125,7 @@ public class CachedConnectionManager {
 
     // Create a new session. If the underlying PgPool is maxed out this connection request will be added to its
     // wait queue and will be completed when a connection is available in the underlying PgPool.
-    return createConnectionSession(vertx, pool, schemaName, tenantId);
+    return createConnectionSession(vertx, pool, schemaName, tenantId, timeouts);
   }
 
   private synchronized void acquisitionCompleted(Pool pool) {
@@ -139,7 +155,8 @@ public class CachedConnectionManager {
     connectionCache.removeOldestAvailableAndClose();
   }
 
-  private Future<PgConnection> createConnectionSession(Vertx vertx, Pool pool, String schemaName, String tenantId) {
+  private Future<PgConnection> createConnectionSession(Vertx vertx, Pool pool, String schemaName, String tenantId,
+                                                        SharedPoolTimeouts timeouts) {
     connectionCache.setPoolSizeMetric(pool.size());
     pendingAcquisitions.merge(pool, 1, Integer::sum);
     Future<SqlConnection> acquisition;
@@ -151,24 +168,26 @@ public class CachedConnectionManager {
     }
     // Tenant setup holds a lease but is no longer waiting for the pool.
     return acquisition.andThen(result -> acquisitionCompleted(pool))
-        .compose(sqlConnection -> setRoleAndSchema(vertx, pool, schemaName, tenantId, sqlConnection));
+        .compose(sqlConnection -> setRoleAndSchema(vertx, pool, schemaName, tenantId, sqlConnection, timeouts));
   }
 
   private Future<PgConnection> setRoleAndSchema(Vertx vertx,
                                                 Pool pool,
                                                 String schemaName,
                                                 String tenantId,
-                                                SqlConnection sqlConnection) {
+                                                SqlConnection sqlConnection,
+                                                SharedPoolTimeouts timeouts) {
     // Only wrap raw PgConnection, never wrap CachedPgConnection
     if (sqlConnection instanceof CachedPgConnection) {
       throw new IllegalStateException("Attempted to wrap CachedPgConnection in another CachedPgConnection");
     }
 
+    long leaseStartedNanos = System.nanoTime();
     String sql = getSqlToSetRoleAndSchema(schemaName, tenantId);
     return sqlConnection.query(sql).execute()
         .compose(r -> {
           var cachedConnection = new CachedPgConnection(tenantId, schemaName,
-              (PgConnection) sqlConnection, this, vertx, CONNECTION_RELEASE_DELAY_SECONDS, pool);
+              (PgConnection) sqlConnection, this, vertx, timeouts, pool, leaseStartedNanos);
 
           connectionCache.incrementActive();
           connectionCache.incrementNewConnections();

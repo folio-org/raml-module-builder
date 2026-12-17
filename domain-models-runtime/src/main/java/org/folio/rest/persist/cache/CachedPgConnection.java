@@ -17,6 +17,7 @@ import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Transaction;
 import io.vertx.sqlclient.spi.DatabaseMetadata;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -43,6 +44,8 @@ public class CachedPgConnection implements PgConnection {
   private Handler<Void> closeHandler;
 
   private final ReleaseDelayObserver observer;
+  private final SharedPoolTimeouts timeouts;
+  private final long leaseStartedNanos;
 
   public CachedPgConnection(String tenantId,
                             String schemaName,
@@ -60,6 +63,13 @@ public class CachedPgConnection implements PgConnection {
                      Vertx vertx,
                      int releaseDelaySeconds,
                      Pool pool) {
+    this(tenantId, schemaName, connection, manager, vertx,
+        new SharedPoolTimeouts(releaseDelaySeconds * 1000L, 0, 0), pool, System.nanoTime());
+  }
+
+  CachedPgConnection(String tenantId, String schemaName, PgConnection connection,
+                     CachedConnectionManager manager, Vertx vertx, SharedPoolTimeouts timeouts,
+                     Pool pool, long leaseStartedNanos) {
     if (tenantId == null || tenantId.isEmpty() || connection == null || manager == null) {
       throw new IllegalArgumentException();
     }
@@ -71,7 +81,9 @@ public class CachedPgConnection implements PgConnection {
     this.manager = manager;
     this.sessionId = UUID.randomUUID();
     this.idleSince = System.currentTimeMillis();
-    observer = new ReleaseDelayObserver(vertx, releaseDelaySeconds);
+    this.timeouts = timeouts;
+    this.leaseStartedNanos = leaseStartedNanos;
+    observer = new ReleaseDelayObserver(vertx);
   }
 
   private CachedPgConnection(CachedPgConnection previous, Vertx vertx) {
@@ -82,7 +94,9 @@ public class CachedPgConnection implements PgConnection {
     tenantId = previous.tenantId;
     schemaName = previous.schemaName;
     idleSince = previous.idleSince;
-    observer = new ReleaseDelayObserver(vertx, previous.observer.getReleaseDelaySeconds());
+    timeouts = previous.timeouts;
+    leaseStartedNanos = previous.leaseStartedNanos;
+    observer = new ReleaseDelayObserver(vertx);
   }
 
   /** A new handle owns each checkout; an earlier borrower can only close its own handle. */
@@ -144,9 +158,24 @@ public class CachedPgConnection implements PgConnection {
     }
   }
 
+  boolean canCache() {
+    return timeouts.cacheEnabled() && remainingLeaseMillis() > 0;
+  }
+
+  private long remainingLeaseMillis() {
+    if (timeouts.maxLifetimeMillis() <= 0) {
+      return Long.MAX_VALUE;
+    }
+    return timeouts.maxLifetimeMillis() - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - leaseStartedNanos);
+  }
+
   void makeAvailableForReuse() {
     available = true;
-    observer.startCountdown(this::handleReleaseDelayCompletion);
+    long cacheMillis = timeouts.cacheMillis() == 0 ? Long.MAX_VALUE : timeouts.cacheMillis();
+    long delayMillis = Math.min(cacheMillis, remainingLeaseMillis());
+    if (delayMillis != Long.MAX_VALUE) {
+      observer.startCountdown(Math.max(1, delayMillis), this::handleReleaseDelayCompletion);
+    }
   }
 
   @Override

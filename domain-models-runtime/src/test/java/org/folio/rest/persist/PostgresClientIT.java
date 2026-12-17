@@ -24,6 +24,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collector;
@@ -54,6 +55,7 @@ import io.vertx.sqlclient.Transaction;
 import io.vertx.sqlclient.TransactionRollbackException;
 import io.vertx.sqlclient.Tuple;
 import org.apache.commons.io.IOUtils;
+import org.awaitility.Awaitility;
 import org.folio.cql2pgjson.CQL2PgJSON;
 import org.folio.cql2pgjson.exception.FieldException;
 import org.folio.postgres.testing.PostgresTesterContainer;
@@ -66,6 +68,7 @@ import org.folio.rest.persist.Criteria.Criterion;
 import org.folio.rest.persist.Criteria.Limit;
 import org.folio.rest.persist.Criteria.Offset;
 import org.folio.rest.persist.Criteria.UpdateSection;
+import org.folio.rest.persist.cache.CachedConnectionManager;
 import org.folio.rest.persist.cql.CQLWrapper;
 import org.folio.rest.persist.facets.FacetField;
 import org.folio.rest.persist.helpers.Poline;
@@ -328,6 +331,31 @@ public class PostgresClientIT {
   @Test
   public void getNewInstanceSharedPool(TestContext context) {
     assertPoolsOfTwoTenants(context, true, 2);
+  }
+
+  @Test
+  public void sharedPoolClosesIdlePostgresSession() throws Exception {
+    var admin = PostgresClient.getInstance(vertx);
+    var config = admin.getConnectionConfig().copy()
+        .put("connectionReleaseDelay", 400)
+        .put("maxLifetime", 0);
+    PostgresClient.setSharedPgPool(true);
+    var initializer = new PostgresClientInitializer(vertx, config);
+    var pool = initializer.getClient();
+    var cache = new CachedConnectionManager();
+    try {
+      var connection = cache.getConnection(vertx, pool, "", PostgresClient.DEFAULT_SCHEMA,
+          initializer.getSharedPoolTimeouts()).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+      var lookup = admin.getClient().preparedQuery("SELECT 1 FROM pg_stat_activity WHERE pid = $1");
+      var pid = Tuple.of(connection.processId());
+      assertThat(lookup.execute(pid).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS).size(), is(1));
+      connection.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+      Awaitility.await().atMost(4, TimeUnit.SECONDS).until(() ->
+          lookup.execute(pid).toCompletionStage().toCompletableFuture().get(1, TimeUnit.SECONDS).size() == 0);
+    } finally {
+      cache.closeAllConnectionsInCache();
+      pool.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+    }
   }
 
   @Test(expected = IllegalArgumentException.class)
