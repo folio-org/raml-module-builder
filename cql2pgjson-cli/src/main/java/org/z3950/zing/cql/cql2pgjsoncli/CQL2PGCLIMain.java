@@ -50,19 +50,19 @@ public class CQL2PGCLIMain {
         .hasArg()
         .required(true)
         .desc("Postgres table name")
-        .build();
+        .get();
 
     Option field = Option.builder("f")
         .hasArg()
         .required(false)
         .desc("Postgres field name")
-        .build();
+        .get();
 
     Option dbschema = Option.builder("b")
         .hasArg()
         .required(false)
         .desc("Path to RMB-style schema.json to describe database")
-        .build();
+        .get();
 
     options.addOption(database);
     options.addOption(field);
