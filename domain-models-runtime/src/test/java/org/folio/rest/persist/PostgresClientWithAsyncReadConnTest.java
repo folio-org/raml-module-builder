@@ -26,7 +26,7 @@ public class PostgresClientWithAsyncReadConnTest {
           "DB_CONNECTIONRELEASEDELAY", "1000"
       ));
       var vertx = Vertx.vertx();
-      var tenant = "testTenant";
+      var tenant = "testtenant";
       var client = PostgresClientWithAsyncReadConn.getInstance(vertx, tenant);
       var initializer = client.getPostgresClientInitializer();
       assertNotNull(client);

@@ -188,6 +188,10 @@ public class TenantAPI implements Tenant {
         });
   }
 
+  private static String invalidTenantMessage() {
+    return "Invalid tenant, must match " + TenantTool.TENANT_ID_PATTERN.pattern();
+  }
+
   Future<Void> saveJob(TenantJob tenantJob, String tenantId, String jobId, Context context) {
     String table = PostgresClient.convertToPsqlStandard(tenantId) + ".rmb_job";
     String sql = "INSERT INTO " + table + " VALUES ($1, $2)";
@@ -238,6 +242,10 @@ public class TenantAPI implements Tenant {
                           Handler<AsyncResult<Response>> handler, Context context) {
 
     String tenantId = TenantTool.tenantId(headers);
+    if (!TenantTool.isValidTenantId(tenantId)) {
+      handler.handle(Future.succeededFuture(PostTenantResponse.respond400WithTextPlain(invalidTenantMessage())));
+      return;
+    }
     String id = UUID.randomUUID().toString();
     TenantJob job = new TenantJob();
     job.setId(id);
@@ -381,6 +389,10 @@ public class TenantAPI implements Tenant {
   public void getTenantByOperationId(String operationId, int wait, Map<String, String> headers,
                                      Handler<AsyncResult<Response>> handler, Context context) {
     String tenantId = TenantTool.tenantId(headers);
+    if (!TenantTool.isValidTenantId(tenantId)) {
+      handler.handle(Future.succeededFuture(GetTenantByOperationIdResponse.respond400WithTextPlain(invalidTenantMessage())));
+      return;
+    }
     try {
       checkJob(tenantId, UUID.fromString(operationId), context)
           .onSuccess(job -> {
@@ -412,6 +424,10 @@ public class TenantAPI implements Tenant {
   public void deleteTenantByOperationId(String operationId, Map<String, String> headers,
                                         Handler<AsyncResult<Response>> handler, Context context) {
     String tenantId = TenantTool.tenantId(headers);
+    if (!TenantTool.isValidTenantId(tenantId)) {
+      handler.handle(Future.succeededFuture(DeleteTenantByOperationIdResponse.respond400WithTextPlain(invalidTenantMessage())));
+      return;
+    }
     try {
       checkJob(tenantId, UUID.fromString(operationId), context)
           .onFailure(cause -> {

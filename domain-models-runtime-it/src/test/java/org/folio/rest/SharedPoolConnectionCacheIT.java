@@ -158,7 +158,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
 
     for (int i = 0; i < iterations; i++) {
       if (i % failureInterval == 0) {
-        String missingTenant = "missing_interleaved_" + i + "_" + System.nanoTime();
+        String missingTenant = "missingil" + i + "_" + System.nanoTime();
         Throwable failure = awaitFailure(PostgresClient.getInstance(vertx, missingTenant).getConnection());
         assertThat(failure, is(notNullValue()));
         failuresObserved++;
@@ -186,7 +186,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
     int iterations = Integer.getInteger("shared.pool.isolation.iterations", 20);
     for (int i = 0; i < iterations; i++) {
       if (i % 4 == 0) {
-        String missingTenant = "missing_isolation_" + i + "_" + System.nanoTime();
+        String missingTenant = "missingis" + i + "_" + System.nanoTime();
         assertThat(awaitFailure(PostgresClient.getInstance(vertx, missingTenant).getConnection()), is(notNullValue()));
       }
 
@@ -204,7 +204,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
   private void recreateTenant(String tenant) {
     purgeTenant(tenant);
     TenantAttributes attributes = new TenantAttributes().withModuleTo(MODULE_TO);
-    String location = given(r)
+    String location = given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .header("x-okapi-url-to", "http://localhost:" + RestAssured.port)
         .contentType("application/json")
@@ -216,7 +216,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
         .extract()
         .header("Location");
 
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .header("x-okapi-url-to", "http://localhost:" + RestAssured.port)
         .when()
@@ -227,7 +227,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
 
   private void purgeTenant(String tenant) {
     TenantAttributes attributes = new TenantAttributes().withPurge(true);
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .header("x-okapi-url-to", "http://localhost:" + RestAssured.port)
         .contentType("application/json")
@@ -262,7 +262,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
     String id = randomUuid();
     createBee(tenant, id, "bee-" + tenant + "-" + marker);
 
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .when()
         .get("/bees/bees/" + id)
@@ -278,7 +278,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
         .put("name", name)
         .put("generatedStatus", "ignored");
 
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .body(payload.encode())
         .when()
@@ -288,7 +288,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
   }
 
   private void deleteBee(String tenant, String id) {
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .when()
         .delete("/bees/bees/" + id)
@@ -297,7 +297,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
   }
 
   private void assertBeeStatus(String tenant, String id, int statusCode) {
-    given(r)
+    given(rNoTenant)
         .header("x-okapi-tenant", tenant)
         .when()
         .get("/bees/bees/" + id)

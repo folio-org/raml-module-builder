@@ -45,6 +45,7 @@ import org.folio.rest.tools.utils.LogUtil;
 import org.folio.rest.tools.utils.MetadataUtil;
 import org.folio.rest.tools.utils.OutStream;
 import org.folio.rest.tools.utils.ResponseImpl;
+import org.folio.rest.tools.utils.TenantTool;
 import org.folio.rest.tools.utils.ValidationHelper;
 import org.folio.util.StringUtil;
 import jakarta.validation.ConstraintViolation;
@@ -677,11 +678,23 @@ public final class RestRouting {
 
   static void handleRequest(RoutingContext rc, Class<?> aClass, JsonObject ret, Method method, Pattern pattern) {
     long start = System.nanoTime();
+    // Validate the tenant before anything else.
+    if (rc.request().headers().getAll(XOkapiHeaders.TENANT).size() > 1) {
+      endRequestWithError(rc, 400, true,
+          MESSAGES.getMessage("en", MessageConsts.UnableToProcessRequest) + " Tenant header must not be repeated");
+      return;
+    }
     Map<String, String> okapiHeaders = getOkapiHeaders(rc.request().headers());
     String tenantId = okapiHeaders.get(XOkapiHeaders.TENANT);
     if (tenantId == null && !rc.request().path().startsWith("/admin")) {
       endRequestWithError(rc, 400, true,
           MESSAGES.getMessage("en", MessageConsts.UnableToProcessRequest) + " Tenant must be set");
+      return;
+    }
+    if (tenantId != null && !TenantTool.isValidTenantId(tenantId)) {
+      endRequestWithError(rc, 400, true,
+          MESSAGES.getMessage("en", MessageConsts.UnableToProcessRequest)
+          + " Invalid tenant, must match " + TenantTool.TENANT_ID_PATTERN.pattern());
       return;
     }
     Object instanceTmp;

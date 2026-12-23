@@ -116,6 +116,60 @@ public class DemoRamlRestTest {
     checkURLs(context, null,"http://localhost:" + port + "/rmbtests/books", 400, "*/*");
   }
 
+  private static final String BOOKS_URL = "/rmbtests/books?publicationDate=1900-01-01&author=me&rating=1.2";
+
+  private static final String [] INVALID_TENANTS = {
+      "a'b", "a\"b", "a;b", "a b", "a.b", "a-b", "a$b", "Diku", "1diku", "_diku", "a".repeat(32) };
+
+  @Test
+  public void invalidTenantDataEndpoint() {
+    for (String invalidTenant : INVALID_TENANTS) {
+      given().header("X-Okapi-Tenant", invalidTenant)
+      .when().get(BOOKS_URL)
+      .then().statusCode(400).body(containsString("Invalid tenant"));
+    }
+  }
+
+  @Test
+  public void invalidTenantTenantEndpoint() {
+    for (String invalidTenant : INVALID_TENANTS) {
+      given().header("X-Okapi-Tenant", invalidTenant)
+      .contentType("application/json").body("{\"module_to\":\"raml-module-builder-1.0.0\"}")
+      .when().post("/_/tenant")
+      .then().statusCode(400).body(containsString("Invalid tenant"));
+    }
+  }
+
+  @Test
+  public void validTenantDataEndpoint() {
+    given().spec(tenant).when().get(BOOKS_URL).then().statusCode(200);
+  }
+
+  @Test
+  public void duplicateTenantHeader() {
+    given().header("X-Okapi-Tenant", TENANT).header("X-Okapi-Tenant", "a'b")
+    .when().get(BOOKS_URL)
+    .then().statusCode(400).body(containsString("Tenant header must not be repeated"));
+
+    given().header("X-Okapi-Tenant", TENANT).header("X-Okapi-Tenant", "x'y")
+    .contentType("application/json").body("{\"module_to\":\"raml-module-builder-1.0.0\"}")
+    .when().post("/_/tenant")
+    .then().statusCode(400).body(containsString("Tenant header must not be repeated"));
+  }
+
+  @Test
+  public void duplicateTenantHeaderDifferentCase(TestContext context) {
+    // both values are valid tenants; header names differ in case
+    var request = WebClient.create(vertx).get(port, "localhost", BOOKS_URL);
+    request.headers().add("X-Okapi-Tenant", TENANT).add("x-okapi-tenant", "diku");
+    request.send()
+    .onComplete(context.asyncAssertSuccess(response -> {
+      context.assertEquals(400, response.statusCode());
+      context.assertTrue(response.bodyAsString().contains("Tenant header must not be repeated"),
+          response.bodyAsString());
+    }));
+  }
+
   @Test
   public void adminOkWithoutTenant(TestContext context) {
     checkURLs(context, null,"http://localhost:" + port + "/admin/health", 200, "text/plain");
