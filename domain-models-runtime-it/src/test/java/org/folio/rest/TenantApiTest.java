@@ -23,7 +23,7 @@ public class TenantApiTest extends ApiTestBase {
   @Test
   void post() {
     String tenant = randomTenant();
-    String location = given(r).
+    String location = given(rNoTenant).
         header("x-okapi-tenant", tenant).
         header("x-okapi-url-to", "http://localhost:" + RestAssured.port).
         body("{\"module_to\":\"mod-api-1.0.0\"}").
@@ -33,7 +33,7 @@ public class TenantApiTest extends ApiTestBase {
         header("Location", startsWith("/_/tenant/")).
         extract().header("Location");
 
-    given(r).
+    given(rNoTenant).
         header("x-okapi-tenant", tenant).
         get(location + "?wait=5000").
         then().
@@ -46,7 +46,7 @@ public class TenantApiTest extends ApiTestBase {
   @Test
   void posttWithRequestId() {
     String tenant = randomTenant();
-    String location = given(r).
+    String location = given(rNoTenant).
         header("x-okapi-tenant", tenant).
         header("x-okapi-url-to", "http://localhost:" + RestAssured.port).
         header("X-Okapi-Request-Id", "1").
@@ -57,7 +57,7 @@ public class TenantApiTest extends ApiTestBase {
         header("Location", startsWith("/_/tenant/")).
         extract().header("Location");
 
-    given(r).
+    given(rNoTenant).
         header("x-okapi-tenant", tenant).
         get(location + "?wait=5000").
         then().

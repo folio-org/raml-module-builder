@@ -40,6 +40,27 @@ public class CachedConnectionManagerTest {
   }
 
   @Test
+  public void sqlToSetRoleAndSchema() {
+    assertEquals("SET ROLE 'diku_mod_foo'; SET SCHEMA 'diku_mod_foo'",
+        CachedConnectionManager.getSqlToSetRoleAndSchema("diku_mod_foo", "diku"));
+    assertEquals("SET ROLE NONE; SET SCHEMA ''",
+        CachedConnectionManager.getSqlToSetRoleAndSchema("public_mod_foo", PostgresClient.DEFAULT_SCHEMA));
+  }
+
+  @Test
+  public void sqlToSetRoleAndSchemaQuoted() {
+    assertEquals("SET ROLE 'a''b'; SET SCHEMA 'a''b'",
+        CachedConnectionManager.getSqlToSetRoleAndSchema("a'b", "a"));
+  }
+
+  @Test
+  public void quoteLiteral() {
+    assertEquals("''", CachedConnectionManager.quoteLiteral(""));
+    assertEquals("'a''''b\\c\"d'", CachedConnectionManager.quoteLiteral("a''b\\c\"d"));
+    assertThrows(IllegalArgumentException.class, () -> CachedConnectionManager.quoteLiteral("a\0b"));
+  }
+
+  @Test
   public void failedAcquisitionDoesNotDisableCacheReuse() {
     var manager = new CachedConnectionManager();
     var vertx = Vertx.vertx();

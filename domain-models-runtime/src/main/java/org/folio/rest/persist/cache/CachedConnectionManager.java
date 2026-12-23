@@ -209,9 +209,21 @@ public class CachedConnectionManager {
         });
   }
 
-  private static String getSqlToSetRoleAndSchema(String schemaName, String tenantId) {
-    return PostgresClient.DEFAULT_SCHEMA.equals(tenantId)
-        ? "SET ROLE NONE; SET SCHEMA ''"
-        : ("SET ROLE '" + schemaName + "'; SET SCHEMA '" + schemaName + "'");
+  static String getSqlToSetRoleAndSchema(String schemaName, String tenantId) {
+    if (PostgresClient.DEFAULT_SCHEMA.equals(tenantId)) {
+      return "SET ROLE NONE; SET SCHEMA ''";
+    }
+    String literal = quoteLiteral(schemaName);
+    return "SET ROLE " + literal + "; SET SCHEMA " + literal;
+  }
+
+  /**
+   * Quote s as an SQL string literal, assumes standard_conforming_strings = on (default since PostgreSQL 9.1).
+   */
+  static String quoteLiteral(String s) {
+    if (s.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("NUL character not allowed in SQL literal");
+    }
+    return "'" + s.replace("'", "''") + "'";
   }
 }

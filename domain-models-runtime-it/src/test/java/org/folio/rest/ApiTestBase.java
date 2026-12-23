@@ -33,6 +33,10 @@ public class ApiTestBase {
    *  and ErrorLoggingFilter (logs to System.out).
    */
   static RequestSpecification r;
+  /** like {@link #r} but without x-okapi-tenant header, for tests that set their own tenant
+   *  (RMB rejects a repeated x-okapi-tenant header).
+   */
+  static RequestSpecification rNoTenant;
   private static boolean isDeployed = false;
 
   @BeforeAll
@@ -64,6 +68,9 @@ public class ApiTestBase {
     r = given().
         filter(new ErrorLoggingFilter()).
         header("x-okapi-tenant", "testlib").
+        contentType(ContentType.JSON);
+    rNoTenant = given().
+        filter(new ErrorLoggingFilter()).
         contentType(ContentType.JSON);
 
     // delete tenant (schema, tables, ...) if it exists from previous tests

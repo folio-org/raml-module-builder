@@ -376,6 +376,44 @@ public class TenantAPIIT extends TenantHelper {
   }
 
   @Test
+  public void postTenantRejectsInvalidTenant(TestContext context) {
+    Map<String, String> headers = Map.of("X-Okapi-Tenant", "a;b");
+    TenantAttributes tenantAttributes = new TenantAttributes().withModuleTo("mod-api-1.0.0");
+    TenantAPI tenantAPI = spy(new TenantAPI());
+    vertx.runOnContext(run ->
+      tenantAPI.postTenant(tenantAttributes, headers, context.asyncAssertSuccess(response -> {
+        assertThat(response.getStatus(), is(400));
+        assertThat((String) response.getEntity(), startsWith("Invalid tenant"));
+        // rejected before any database access
+        verify(tenantAPI, never()).postgresClient(any());
+      }), Vertx.currentContext()));
+  }
+
+  @Test
+  public void getTenantRejectsInvalidTenant(TestContext context) {
+    Map<String, String> headers = Map.of("X-Okapi-Tenant", "x'y");
+    TenantAPI tenantAPI = spy(new TenantAPI());
+    vertx.runOnContext(run ->
+      tenantAPI.getTenantByOperationId(UUID.randomUUID().toString(), 0, headers,
+          context.asyncAssertSuccess(response -> {
+            assertThat(response.getStatus(), is(400));
+            verify(tenantAPI, never()).postgresClient(any());
+          }), Vertx.currentContext()));
+  }
+
+  @Test
+  public void deleteTenantRejectsInvalidTenant(TestContext context) {
+    Map<String, String> headers = Map.of("X-Okapi-Tenant", "x'y");
+    TenantAPI tenantAPI = spy(new TenantAPI());
+    vertx.runOnContext(run ->
+      tenantAPI.deleteTenantByOperationId(UUID.randomUUID().toString(), headers,
+          context.asyncAssertSuccess(response -> {
+            assertThat(response.getStatus(), is(400));
+            verify(tenantAPI, never()).postgresClient(any());
+          }), Vertx.currentContext()));
+  }
+
+  @Test
   public void invalidTenantName(TestContext context) {
     String invalidTenantId = "- ";
     vertx.runOnContext(run -> {
