@@ -6,6 +6,7 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.Assert.assertThrows;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -335,6 +336,19 @@ public class PostgresClientIT {
     PostgresClient.getInstance(vertx, PostgresClient.DEFAULT_SCHEMA);
   }
 
+  @Test
+  public void instanceInvalidTenant(TestContext context) {
+    int poolSize = PostgresClient.getConnectionPoolSize();
+    for (String tenant : new String [] { null, "", "Diku", "a'b", "a;b", "a b", "a-b", "a".repeat(32) }) {
+      assertThrows(String.valueOf(tenant), IllegalArgumentException.class,
+          () -> PostgresClient.getInstance(vertx, tenant));
+      assertThrows(String.valueOf(tenant), IllegalArgumentException.class,
+          () -> PostgresClientWithAsyncReadConn.getInstance(vertx, tenant));
+    }
+    // nothing created or cached
+    assertThat(PostgresClient.getConnectionPoolSize(), is(poolSize));
+  }
+
   private void execute(TestContext context, String sql) {
     Async async = context.async();
     PostgresClient c = PostgresClient.getInstance(vertx);
@@ -425,8 +439,8 @@ public class PostgresClientIT {
 
   @Test
   public void tenantSeparation(TestContext context) {
-    String tenant = "tenantSeparation";
-    String tenant2 = "tenantSeparation2";
+    String tenant = "tenantseparation";
+    String tenant2 = "tenantseparation2";
     PostgresClient c1 = createA(context, tenant);
     PostgresClient c2 = createA(context, tenant2);
     fillA(context, c1, tenant, 5);

@@ -53,6 +53,7 @@ import org.folio.rest.persist.interfaces.Results;
 import org.folio.rest.security.AES;
 import org.folio.rest.tools.utils.Envs;
 import org.folio.rest.tools.utils.MetadataUtil;
+import org.folio.rest.tools.utils.TenantTool;
 import org.folio.dbschema.ObjectMapperTool;
 import org.folio.util.PostgresTester;
 
@@ -301,8 +302,12 @@ public class PostgresClient {
    * @param vertx the Vertx to use
    * @param tenantId the tenantId the instance is for
    * @return the PostgresClient instance, or null on error
+   * @throws IllegalArgumentException if tenantId doesn't match {@link TenantTool#TENANT_ID_PATTERN}
    */
   protected static PostgresClient getInstanceInternal(Vertx vertx, String tenantId) {
+    if (!TenantTool.isValidTenantId(tenantId)) {
+      throw new IllegalArgumentException("Invalid tenantId, must match " + TenantTool.TENANT_ID_PATTERN.pattern());
+    }
     // assumes a single thread vertx model so no sync needed
     PostgresClient postgresClient = CONNECTION_POOL.get(vertx, tenantId);
     try {
@@ -330,6 +335,8 @@ public class PostgresClient {
    * @param vertx the Vertx to use
    * @param tenantId the tenantId the instance is for
    * @return the PostgresClient instance, or null on error
+   * @throws IllegalArgumentException if tenantId is the default schema or doesn't match
+   *     {@link TenantTool#TENANT_ID_PATTERN}
    */
   public static PostgresClient getInstance(Vertx vertx, String tenantId) {
     if (DEFAULT_SCHEMA.equals(tenantId)) {

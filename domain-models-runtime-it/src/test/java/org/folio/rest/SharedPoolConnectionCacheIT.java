@@ -158,7 +158,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
 
     for (int i = 0; i < iterations; i++) {
       if (i % failureInterval == 0) {
-        String missingTenant = "missing_interleaved_" + i + "_" + System.nanoTime();
+        String missingTenant = "missingil" + i + "_" + System.nanoTime();
         Throwable failure = awaitFailure(PostgresClient.getInstance(vertx, missingTenant).getConnection());
         assertThat(failure, is(notNullValue()));
         failuresObserved++;
@@ -186,7 +186,7 @@ class SharedPoolConnectionCacheIT extends ApiTestBase {
     int iterations = Integer.getInteger("shared.pool.isolation.iterations", 20);
     for (int i = 0; i < iterations; i++) {
       if (i % 4 == 0) {
-        String missingTenant = "missing_isolation_" + i + "_" + System.nanoTime();
+        String missingTenant = "missingis" + i + "_" + System.nanoTime();
         assertThat(awaitFailure(PostgresClient.getInstance(vertx, missingTenant).getConnection()), is(notNullValue()));
       }
 
